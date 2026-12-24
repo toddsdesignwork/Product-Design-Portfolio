@@ -537,22 +537,91 @@
            * smoothstep(-0.98, -0.55, look.y);
     }
 
-    // Is there one of Gothic's own crests just upwind and
-    // below? If so, blown snow trails off it here.
-    float plumeAt(float turn, float degreesUp, float stored, float side, float along) {
-      float best = 0.0;
-      for (int k = 1; k < 9; k++) {
-        float reach = float(k) * 0.34;
-        vec2 at = vec2(
-          fract(turn - side * along * reach * 2.4 / 360.0 + 1.0),
-          clamp((5.0 - (degreesUp - reach * 0.62 - 0.1)) / 48.0, 0.0, 0.998)
-        );
-        float there = texelFetch(uLandDistance, ivec2(at * vec2(2880.0, 384.0)), 0).r;
-        bool  crest = there > 0.50 && there < 0.783;
-        bool  open  = stored < 0.1 || stored > there + 0.035;
-        if (crest && open) best = max(best, 1.0 - float(k) / 9.0);
+    // The stored distance at a spot. Sky counts as farthest.
+    // spot     degrees from downwind, degrees up
+    float distanceAt(vec2 spot, float downwind) {
+      vec2 at = vec2(
+        fract((spot.x + downwind) / 360.0 + 1.0),
+        clamp((5.0 - spot.y) / 48.0, 0.0, 0.998)
+      );
+      float there = texelFetch(uLandDistance, ivec2(at * vec2(2880.0, 384.0)), 0).r;
+      return there < 0.1 ? 1.0 : there;
+    }
+
+    // Is this spot on one of Gothic's own ridges, and well
+    // in front of the view behind it?
+    bool onRidge(vec2 spot, float downwind, float behind) {
+      float there = distanceAt(spot, downwind);
+      return there > 0.50 && there < 0.783 && behind > there + 0.035;
+    }
+
+    // Snow the wind tears off the ridge.
+    //
+    // Every stretch of ridge has gusts of its own. They
+    // swell and fade in their own time, so a few streamers
+    // fly while the rest of the ridge is quiet. Each has
+    // its own length, and frays into wisps as it goes.
+    //
+    // returns  how solid the snow is, 0 to 1
+    float ridgeSnow(vec3 look, float bearing, float degreesUp, float stored) {
+      const float LONGEST = 11.0;    // degrees across the view
+      const float RISE    = 0.26;    // how much streamers climb
+
+      // Measure from the way the wind is headed. Streamers
+      // point at you or away near 0, so let those fade
+      float crossing = uWind.x * look.z - uWind.y * look.x;
+      float sideways = smoothstep(0.05, 0.35, abs(crossing));
+      if (sideways <= 0.0) return 0.0;
+      float downwind = degrees(atan(uWind.x, uWind.y));
+      float from     = mod(bearing - downwind + 540.0, 360.0) - 180.0;
+
+      // Follow the flow: how far along it, and which strand
+      float along  = -57.3 * log(abs(tan(radians(from) * 0.5)));
+      float strand = degreesUp - RISE * along;
+      float hurry  = uWindRun * 0.0022;
+
+      // Billows push the snow around as it flies
+      vec2 billow = noise(vec2(along * 0.035 - hurry * 2.0, strand * 0.07 + hurry * 0.5)).rg - 0.5;
+      vec2 here   = vec2(from, degreesUp) + billow * vec2(3.0, 2.2);
+
+      // Look just past this pixel, so snow meets the ridge
+      vec2  drift  = vec2(crossing, RISE);
+      float past   = distanceAt(vec2(from, degreesUp) + drift * 0.3, downwind);
+      float behind = max(stored < 0.1 ? 1.0 : stored, past);
+
+      // Walk back upwind to the ridge this snow came from
+      float before = 0.0, flown = -1.0;
+      for (int k = 0; k <= 14; k++) {
+        float reach = float(k) * LONGEST / 14.0;
+        if (onRidge(here - drift * reach, downwind, behind)) {
+          flown = reach;
+          break;
+        }
+        before = reach;
       }
-      return best;
+      if (flown < 0.0) return 0.0;
+      for (int k = 0; k < 4; k++) {
+        float middle = (before + flown) * 0.5;
+        if (onRidge(here - drift * middle, downwind, behind)) flown = middle;
+        else before = middle;
+      }
+
+      // Each puff leaves the ridge when a gust hits its
+      // stretch, then drifts off, so no two fly together
+      float puffs = noise(vec2(along * 0.016 - hurry * 1.1, strand * 0.050 + hurry * 0.20)).r * 0.60
+                  + noise(vec2(along * 0.042 - hurry * 2.9, strand * 0.115 - hurry * 0.31)).g * 0.40;
+      float power = smoothstep(0.48, 0.78, puffs);
+      float spent = flown / mix(1.5, LONGEST, power);
+      if (spent >= 1.0) return 0.0;
+
+      // Fine strands, thinning out as they go
+      float wisps = noise(vec2(along * 0.030 - hurry * 2.0, strand * 0.21)).r * 0.6
+                  + noise(vec2(along * 0.080 - hurry * 5.4, strand * 0.52)).g * 0.4;
+      float torn  = mix(0.12, 0.42, spent);
+      float thin  = pow(1.0 - spent, 1.6);
+      return smoothstep(torn, torn + 0.52, wisps)
+           * power * thin * sideways
+           * smoothstep(-34.0, -27.0, degreesUp);
     }
 
 
@@ -690,14 +759,8 @@
 
       // ---- snow streaming off the ridge ----------------
       if (uPlume > 0.0 && degreesUp > -34.0 && degreesUp < 3.0) {
-        float sideways = uWind.x * look.z - uWind.y * look.x;
-        float side   = sign(sideways);
-        float plume  = plumeAt(turn, degreesUp, stored, side, abs(sideways));
-        if (plume > 0.0) {
-          vec2  drift  = vec2(bearing - side * uWindRun * 0.055, degreesUp * 1.4 + turn * 30.0);
-          float wisps  = noise(drift * vec2(0.035, 0.11)).r * 0.6
-                       + noise(drift * vec2(0.10,  0.27)).g * 0.4;
-          float solid  = smoothstep(0.40, 0.78, wisps) * plume * uPlume;
+        float solid = ridgeSnow(look, bearing, degreesUp, stored) * uPlume;
+        if (solid > 0.0) {
           float glow   = 0.16 + forward(dot(look, uLamp), 0.6) * 0.7;
           vec3  powder = (uLampHigh * uThrough * max(uSunSeen, uMoonSeen) * glow
                        + uGlow * 0.95) / PI * 1.6;
@@ -3070,7 +3133,7 @@
           uThickness:   sky.thickness * wind.surge,
           uCirrus:      sky.cirrus,
           uGroundDrift: sky.drift * (0.55 + 0.5 * wind.gust),
-          uPlume:       sky.plume * (0.45 + 0.6 * wind.gust),
+          uPlume:       sky.plume * (0.80 + 0.25 * wind.gust),
           uWind:        wind.toward,
           uWindRun:     windRun,
           uWindMap:     windMap,
