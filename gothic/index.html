@@ -39,18 +39,28 @@
     WHAT IS IN HERE
 
       1  Style      how the page is laid out
-      2  Page       one canvas and one progress bar
+      2  Page       a canvas, a tag and a progress bar
       3  Drawing    shaders that paint each pixel
       4  Script     the sky, the weather and the camera
 
     The mountains live next door in scenery.json.
-    Drag to look around. That is the whole interface.
+    Drag to look around. The small tag in the corner
+    counts how many people are up here right now.
   -->
 
   <style>
     /* ================================================
          1.  STYLE
        ================================================ */
+
+    /* Geist Mono, numbers only, so it weighs about 1 KB.
+       Copyright 2024 The Geist Project Authors, under the
+       SIL Open Font License 1.1 */
+    @font-face {
+      font-family: 'Geist Mono';
+      font-weight: 500;
+      src: url('geist-mono-digits.woff2') format('woff2');
+    }
 
     :root {
       color-scheme: dark;
@@ -93,6 +103,45 @@
 
     canvas:active { cursor: grabbing; }
 
+    /* How many people are here. Fingers pass through it */
+    .viewers {
+      position: absolute;
+      right:  max(10px, env(safe-area-inset-right));
+      bottom: max(10px, env(safe-area-inset-bottom));
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 20px;
+      margin: 0;
+      padding: 0 8px 0 7px;
+      border-radius: 10px;
+      background: rgb(11 18 32 / .58);
+      color: rgb(255 255 255 / .92);
+      font: 500 11px/1 'Geist Mono', ui-monospace, monospace;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: opacity .6s linear;
+    }
+
+    .viewers[hidden] { display: none; }
+
+    .viewers svg {
+      width: 12px;
+      height: 12px;
+      fill: currentColor;
+    }
+
+    /* Read aloud, but not shown */
+    .unseen {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
     /* Covers the canvas, then fades away */
     .loading {
       position: absolute;
@@ -129,7 +178,8 @@
     progress::-moz-progress-bar      { background: var(--snow); }
 
     @media (prefers-reduced-motion: reduce) {
-      .loading { transition: none; }
+      .loading,
+      .viewers { transition: none; }
     }
   </style>
 </head>
@@ -147,6 +197,26 @@
       role="img"
       aria-label="View from the summit of Gothic Mountain in winter. Drag, or use the arrow keys, to look around."
     ></canvas>
+
+    <!-- Stays hidden until there is a real number to show -->
+    <p class="viewers" id="viewers" hidden>
+      <!-- "Eye" from Phosphor Icons 2.1, MIT License,
+           Copyright (c) 2023 Phosphor Icons -->
+      <svg viewBox="0 0 256 256" aria-hidden="true">
+        <path d="M251,123.13c-.37-.81-9.13-20.26-28.48-39.61C196.63,57.67,164,44,128,44
+                 S59.37,57.67,33.51,83.52C14.16,102.87,5.4,122.32,5,123.13a12.08,12.08,0,0,0,0,9.75
+                 c.37.82,9.13,20.26,28.49,39.61C59.37,198.34,92,212,128,212s68.63-13.66,94.48-39.51
+                 c19.36-19.35,28.12-38.79,28.49-39.61A12.08,12.08,0,0,0,251,123.13Zm-46.06,33
+                 C183.47,177.27,157.59,188,128,188s-55.47-10.73-76.91-31.88
+                 A130.36,130.36,0,0,1,29.52,128,130.45,130.45,0,0,1,51.09,99.89
+                 C72.54,78.73,98.41,68,128,68s55.46,10.73,76.91,31.89
+                 A130.36,130.36,0,0,1,226.48,128,130.45,130.45,0,0,1,204.91,156.12ZM128,84
+                 a44,44,0,1,0,44,44A44.05,44.05,0,0,0,128,84Zm0,64a20,20,0,1,1,20-20
+                 A20,20,0,0,1,128,148Z"/>
+      </svg>
+      <data id="count" value="1">1</data>
+      <span class="unseen">watching now</span>
+    </p>
 
     <section class="loading" id="loading">
       <progress id="bar" value="0" max="100" aria-label="Loading the view"></progress>
@@ -2804,6 +2874,9 @@
         },
       };
 
+      // The corner tag dims at night, to keep the dark dark
+      viewers.style.opacity = 1 - 0.4 * nightness;
+
       describe(time, moon);
     }
 
@@ -2851,6 +2924,9 @@
     /** Wait a little while. */
     const pause = milliseconds => new Promise(done => setTimeout(done, milliseconds));
 
+    /** This folder's address, with or without a slash. */
+    const folder = location.pathname.replace(/[^/]*\.html$/, '').replace(/\/?$/, '/');
+
     /**
      * loadScenery
      * Fetches the mountains and moves the bar as they
@@ -2859,8 +2935,6 @@
      * returns  everything in scenery.json
      */
     async function loadScenery() {
-      // Works with or without a slash at the end
-      const folder = location.pathname.replace(/[^/]*\.html$/, '').replace(/\/?$/, '/');
       const answer = await fetch(`${folder}scenery.json`);
       if (!answer.ok) throw new Error(`Scenery said ${answer.status}`);
 
@@ -2938,6 +3012,76 @@
       }
       return { streaks: makePoints(seeds, 16), dots: makePoints(seeds, 32) };
     }
+
+
+    /* ==================================================
+            _____
+          <   O   >     WHO ELSE IS HERE
+            -----
+
+       Every open page holds a quiet line to the site,
+       and the site sends back how many lines there are.
+
+         * no cookies, no names, nothing is written down
+         * a hidden tab hangs up, so only people who are
+           really looking get counted
+         * no number yet means no tag. It never guesses
+         * previews, such as #sunset, have no tag and are
+           not counted
+
+       The other end of the line is worker/index.js.
+       ================================================== */
+
+    const viewers = element('viewers');
+
+    let line = null;               // the open line, if any
+    let missed = 0;                // tries in a row that failed
+
+    /** Shows a number, or hides the tag without one. */
+    function showViewers(number) {
+      viewers.hidden = !(number > 0);
+      if (viewers.hidden) return;
+      element('count').value = number;
+      element('count').textContent = number.toLocaleString('en-US');
+    }
+
+    /** Opens the line. If it drops, waits, then redials. */
+    function joinViewers() {
+      if (wishes.length || line || document.hidden) return;
+
+      const address = new URL(`${folder}viewers`, location.href);
+      address.protocol = address.protocol.replace('http', 'ws');
+      const mine = line = new WebSocket(address);
+
+      mine.addEventListener('message', ({ data }) => {
+        if (mine !== line || data === 'ok') return;
+        missed = 0;
+        showViewers(Number(data));
+      });
+
+      mine.addEventListener('close', () => {
+        if (mine !== line) return;
+        line = null;
+        showViewers(0);
+
+        // 5 seconds, then 10, then 20, up to 5 minutes
+        const wait = min(5000 * 2 ** missed++, 5 * MINUTE);
+        setTimeout(joinViewers, wait * (1 + random() * 0.5));
+      });
+    }
+
+    /** Hangs up. */
+    function leaveViewers() {
+      const mine = line;
+      line = null;
+      mine?.close();
+    }
+
+    // Says "still here" now and then, so a phone that drops
+    // off the network is not counted forever
+    setInterval(() => {
+      if (line?.readyState === WebSocket.OPEN) line.send('here');
+    }, 40 * 1000);
 
 
     /* ==================================================
@@ -3209,11 +3353,14 @@
       });
 
       if (!skyWish) followForecast();
+      joinViewers();
     }
 
     // Come back after an hour away and the weather catches up
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && !skyWish) updateForecast();
+      if (document.hidden) return leaveViewers();
+      joinViewers();
+      if (!skyWish) updateForecast();
     });
 
     // A new preview, or a chip that lost its memory: start over
