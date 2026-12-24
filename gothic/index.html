@@ -47,8 +47,8 @@
       4  Script     the sky, the weather and the camera
 
     The mountains live next door in scenery.json.
-    Drag to look around. The small tag in the corner
-    counts how many people are up here right now.
+    Drag to look around. When someone else is up here
+    too, a small tag in the corner counts you both.
   -->
 
   <style>
@@ -201,7 +201,7 @@
       aria-label="View from the summit of Gothic Mountain in winter. Drag, or use the arrow keys, to look around."
     ></canvas>
 
-    <!-- Stays hidden until there is a real number to show -->
+    <!-- Hidden until at least two people are here -->
     <p class="viewers" id="viewers" hidden>
       <!-- "Eye" from Phosphor Icons 2.1, MIT License,
            Copyright (c) 2023 Phosphor Icons -->
@@ -217,7 +217,7 @@
                  a44,44,0,1,0,44,44A44.05,44.05,0,0,0,128,84Zm0,64a20,20,0,1,1,20-20
                  A20,20,0,0,1,128,148Z"/>
       </svg>
-      <data id="count" value="1">1</data>
+      <data id="count" value="2">2</data>
       <span class="unseen">watching now</span>
     </p>
 
@@ -3028,7 +3028,8 @@
          * no cookies, no names, nothing is written down
          * a hidden tab hangs up, so only people who are
            really looking get counted
-         * no number yet means no tag. It never guesses
+         * alone, or no number yet, means no tag. It only
+           appears when someone else is up here too
          * previews, such as #sunset, have no tag and are
            not counted
 
@@ -3040,9 +3041,9 @@
     let line = null;               // the open line, if any
     let missed = 0;                // tries in a row that failed
 
-    /** Shows a number, or hides the tag without one. */
+    /** Shows the number, but only from two people up. */
     function showViewers(number) {
-      viewers.hidden = !(number > 0);
+      viewers.hidden = !(number >= 2);
       if (viewers.hidden) return;
       element('count').value = number;
       element('count').textContent = number.toLocaleString('en-US');

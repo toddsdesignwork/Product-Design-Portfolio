@@ -10,7 +10,7 @@ Drag to look around. That's all there is to do.
 
 - **Sun, moon, planets and stars** sit where they really are at this minute
 - **Weather** comes from the National Weather Service hourly forecast
-- **The tag in the corner** counts the people looking right now
+- **The tag in the corner** counts the people looking right now. It stays hidden until there are at least two
 
 ## See other conditions
 
