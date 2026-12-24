@@ -1,0 +1,8 @@
+# Files that build the site but are not part of it
+.git
+.github
+.wrangler
+node_modules
+wrangler.jsonc
+worker
+README.md

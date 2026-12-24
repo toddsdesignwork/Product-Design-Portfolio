@@ -1,0 +1,20 @@
+// How Cloudflare builds and serves anthonytodd.studio
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "product-design-portfolio",
+  "compatibility_date": "2026-12-01",
+
+  // The site itself: every file in this folder, except
+  // the ones listed in .assetsignore
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS"
+  },
+
+  // Counts who is looking at /gothic
+  "main": "worker/index.js",
+  "durable_objects": {
+    "bindings": [{ "name": "SUMMIT", "class_name": "Summit" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Summit"] }]
+}
