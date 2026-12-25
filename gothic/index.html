@@ -1792,6 +1792,68 @@
     const SKY = 48;                // sky tables are 48 by 48
 
     /**
+     * settleShadow
+     * After sunset, Earth's own shadow climbs the sky on
+     * the far side from the sun. It is a dusky blue band
+     * with pink above it.
+     *
+     * Air bends sunlight over the horizon, so the band
+     * sits lower than straight lines would put it. Its
+     * edge is a slow fade that gets softer as the sun
+     * sinks, until the band melts into the night.
+     *
+     *        pink   . . . . . . . . .
+     *        fade   : : : : : : : : :
+     *        band   #################
+     *               /\__/\___/\_/\__/\
+     *
+     * table    a sky table. This gets changed
+     * height   how high the sun is, in degrees
+     */
+    function settleShadow(table, height) {
+      const depth  = clamp(-height, 0, 4.5);     // of the sun, in degrees
+      const lower  = 0.25 * depth * depth;       // degrees to bring it down
+      const fade   = 0.55 * depth;               // degrees of softness
+      const amount = ease(-10, -6.5, height);    // no band left by night
+      if (depth <= 0 || amount <= 0) return;
+
+      const edge   = SKY - 1;
+      const before = table.slice();
+
+      /** The old color partway between two rows. */
+      const readAt = (degrees, i, c) => {
+        const row  = sqrt(clamp(degrees, 0, 90) / 90) * edge;
+        const j    = min(floor(row), edge - 1);
+        const part = row - j;
+        return before[(j * SKY + i) * 4 + c] * (1 - part)
+             + before[((j + 1) * SKY + i) * 4 + c] * part;
+      };
+
+      for (let j = 0; j < SKY; j++) {
+        const degrees = (j / edge) ** 2 * 90;
+        const nearLow = 1 - ease(7, 28, degrees);
+        if (nearLow <= 0) break;
+
+        for (let i = 0; i < SKY; i++) {
+          // Only the half of the sky away from the sun
+          const share = amount * nearLow * ease(0.1, -0.35, cos(PI * i / edge));
+          if (share <= 0) continue;
+
+          for (let c = 0; c < 3; c++) {
+            let sum = 0, weight = 0;
+            for (let k = -4; k <= 4; k++) {
+              const w = exp(-k * k / 8);
+              sum    += w * readAt(degrees + lower + fade * k / 2, i, c);
+              weight += w;
+            }
+            const at = (j * SKY + i) * 4 + c;
+            table[at] += (sum / weight - table[at]) * share;
+          }
+        }
+      }
+    }
+
+    /**
      * buildSky
      * Works out the color of the whole sky for one height
      * of the sun or moon.
@@ -1873,6 +1935,8 @@
           blue[at + 3] = haze[at + 3] = 1;
         }
       }
+      settleShadow(blue, height);
+      settleShadow(haze, height);
       return { blue, haze, all, down, toward };
     }
 
